@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask Anything</title>
+<style>
+:root{--bg:#f7f6f3;--surface:#fff;--text:#1f1e1b;--muted:#6b6a64;--accent:#4f46e5;--accent-text:#fff;--user:#e8e6ff;--border:#e2e0d9;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#17171a;--surface:#222226;--text:#ecebe6;--muted:#9a998f;--accent:#8b85ff;--accent-text:#111;--user:#2f2d55;--border:#34343a;color-scheme:dark}}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border)}
+h1{font-size:18px;margin:0;font-weight:600}
+label.sw{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;cursor:pointer}
+#log{flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:12px;max-width:760px;width:100%;margin:0 auto;box-sizing:border-box}
+.msg{padding:10px 14px;border-radius:16px;max-width:85%;white-space:pre-wrap;word-wrap:break-word}
+.me{align-self:flex-end;background:var(--user)}
+.ai{align-self:flex-start;background:var(--surface);border:1px solid var(--border)}
+.hint{color:var(--muted);text-align:center;margin:auto;padding:20px}
+#bar{display:flex;gap:8px;padding:12px 16px;max-width:760px;width:100%;margin:0 auto;box-sizing:border-box;align-items:center}
+input[type=text]{flex:1;min-width:0;padding:12px 14px;border-radius:24px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit}
+button{border:0;border-radius:50%;width:46px;height:46px;background:var(--accent);color:var(--accent-text);font-size:20px;cursor:pointer;flex:none}
+button.send{border-radius:24px;width:auto;padding:0 18px;font-size:15px}
+button.live{animation:pulse 1.1s infinite}
+button:disabled{opacity:.5}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(139,133,255,.35)}}
+</style>
+</head>
+<body>
+<header><h1>Ask Anything</h1><label class="sw"><input type="checkbox" id="speak" checked> Speak answers</label></header>
+<div id="log"><div class="hint" id="hint">Tap the mic and talk, or type a question below.</div></div>
+<div style="border-top:1px solid var(--border)">
+<div id="bar">
+<button id="mic" title="Speak" aria-label="Speak">🎤</button>
+<input type="text" id="q" placeholder="Ask me anything…" autocomplete="off">
+<button id="go" class="send">Send</button>
+</div></div>
+<script>
+const log=document.getElementById('log'),q=document.getElementById('q'),mic=document.getElementById('mic'),
+go=document.getElementById('go'),speak=document.getElementById('speak');
+let hint=document.getElementById('hint'),history=[],busy=false,rec=null,listening=false;
+
+function add(cls,text){
+  if(hint){hint.remove();hint=null}
+  const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;
+  log.appendChild(d);log.scrollTop=log.scrollHeight;return d;
+}
+
+function say(text){
+  if(!speak.checked||!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[*_#`]/g,'')));
+}
+
+async function ask(text){
+  text=(text||'').trim();if(!text||busy)return;
+  q.value='';add('me',text);history.push({role:'user',content:text});
+  const el=add('ai','Thinking…');busy=true;go.disabled=true;
+  try{
+    const res=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({messages:history.slice(-12)})});
+    const data=await res.json();
+    if(!res.ok)throw new Error(data.error||'Request failed');
+    el.textContent=data.text;history.push({role:'assistant',content:data.text});say(data.text);
+  }catch(e){
+    history.pop();el.textContent='Something went wrong. Please try again.';
+  }finally{busy=false;go.disabled=false;q.focus()}
+}
+
+go.onclick=()=>ask(q.value);
+q.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ask(q.value)}});
+
+mic.onclick=()=>{
+  if(window.speechSynthesis)speechSynthesis.cancel();
+  if(listening){rec&&rec.stop();return}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){q.placeholder='Voice isn’t supported in this browser. Type instead.';return}
+  rec=new SR();rec.lang=navigator.language||'en-US';rec.interimResults=true;
+  rec.onresult=e=>{q.value=[...e.results].map(r=>r[0].transcript).join('')};
+  rec.onerror=()=>setLive(false);
+  rec.onend=()=>{setLive(false);if(q.value.trim())ask(q.value)};
+  rec.start();setLive(true);
+};
+function setLive(on){listening=on;mic.classList.toggle('live',on);mic.textContent=on?'⏹':'🎤'}
+</script>
+</body>
+</html>
